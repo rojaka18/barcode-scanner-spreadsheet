@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Barcode Scanner → Spreadsheet</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --ink:#0d1410;
+    --panel:#121c16;
+    --panel-2:#18241c;
+    --line:#27392e;
+    --scan:#39ff7a;
+    --scan-dim:#1f8a48;
+    --amber:#ffb238;
+    --text:#e7f3ea;
+    --text-dim:#85998c;
+    --mono:'JetBrains Mono','SF Mono',Consolas,monospace;
+    --sans:'Inter',-apple-system,Segoe UI,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--ink);
+    color:var(--text);
+    font-family:var(--sans);
+    min-height:100vh;
+    padding:24px 16px 60px;
+  }
+  .wrap{max-width:720px;margin:0 auto;}
+
+  header{margin-bottom:20px;}
+  .eyebrow{
+    font-family:var(--mono);
+    font-size:11px;
+    letter-spacing:.18em;
+    text-transform:uppercase;
+    color:var(--scan);
+    margin:0 0 6px;
+  }
+  h1{font-size:22px;margin:0 0 4px;font-weight:700;letter-spacing:-.01em;}
+  .sub{color:var(--text-dim);font-size:13px;margin:0;}
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:18px;
+    margin-bottom:16px;
+  }
+
+  /* Scanner viewport */
+  #scanner-box{
+    position:relative;
+    width:100%;
+    aspect-ratio:4/3;
+    background:#000;
+    border-radius:10px;
+    overflow:hidden;
+    border:1px solid var(--line);
+  }
+  #reader{width:100%;height:100%;}
+  #reader video{width:100%!important;height:100%!important;object-fit:cover;}
+  #placeholder{
+    position:absolute;inset:0;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    gap:10px;color:var(--text-dim);font-family:var(--mono);font-size:12px;
+    text-align:center;padding:0 20px;
+  }
+  .corner{position:absolute;width:26px;height:26px;border:2px solid var(--scan);opacity:.85;pointer-events:none;}
+  .tl{top:10px;left:10px;border-right:none;border-bottom:none;}
+  .tr{top:10px;right:10px;border-left:none;border-bottom:none;}
+  .bl{bottom:10px;left:10px;border-right:none;border-top:none;}
+  .br{bottom:10px;right:10px;border-left:none;border-top:none;}
+  #scanner-box.live .corner{display:block;}
+  #scanner-box:not(.live) .corner{display:none;}
+
+  .controls{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap;}
+  button{
+    font-family:var(--sans);
+    font-weight:600;
+    font-size:13px;
+    border:none;
+    border-radius:8px;
+    padding:11px 16px;
+    cursor:pointer;
+    transition:filter .15s, transform .05s;
+  }
+  button:active{transform:scale(.98);}
+  .btn-primary{background:var(--scan);color:#06150a;}
+  .btn-primary:hover{filter:brightness(1.08);}
+  .btn-stop{background:#3a1f1f;color:#ff8a8a;border:1px solid #5c2a2a;}
+  .btn-stop:hover{filter:brightness(1.15);}
+  .btn-ghost{background:transparent;color:var(--text-dim);border:1px solid var(--line);}
+  .btn-ghost:hover{color:var(--text);border-color:var(--scan-dim);}
+  button:disabled{opacity:.4;cursor:not-allowed;}
+
+  .last-scan{
+    margin-top:12px;
+    font-family:var(--mono);
+    font-size:13px;
+    color:var(--text-dim);
+    min-height:18px;
+  }
+  .last-scan b{color:var(--scan);}
+
+  .manual{display:flex;gap:8px;margin-top:14px;}
+  .manual input{
+    flex:1;
+    background:var(--panel-2);
+    border:1px solid var(--line);
+    border-radius:8px;
+    padding:10px 12px;
+    color:var(--text);
+    font-family:var(--mono);
+    font-size:13px;
+  }
+  .manual input:focus{outline:none;border-color:var(--scan-dim);}
+
+  /* Table panel */
+  .panel-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;}
+  .panel-head h2{font-size:14px;margin:0;font-weight:700;}
+  .count{font-family:var(--mono);font-size:12px;color:var(--text-dim);}
+
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  thead th{
+    text-align:left;
+    font-family:var(--mono);
+    font-size:10px;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    color:var(--text-dim);
+    padding:8px 6px;
+    border-bottom:1px solid var(--line);
+  }
+  tbody td{
+    padding:9px 6px;
+    border-bottom:1px solid #1b2820;
+    font-family:var(--mono);
+  }
+  tbody tr:hover{background:rgba(57,255,122,.04);}
+  td.ts{color:var(--text-dim);white-space:nowrap;font-size:12px;}
+  td.code{color:var(--text);font-weight:600;word-break:break-all;}
+  td.del{text-align:right;}
+  td.del button{
+    background:none;border:none;color:var(--text-dim);font-size:16px;padding:2px 6px;cursor:pointer;
+  }
+  td.del button:hover{color:#ff8a8a;}
+
+  .empty-row td{
+    text-align:center;color:var(--text-dim);padding:28px 0;font-family:var(--sans);font-size:13px;
+  }
+
+  .export-row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;}
+
+  .toast{
+    position:fixed;bottom:20px;left:50%;transform:translateX(-50%);
+    background:var(--scan);color:#06150a;font-weight:700;font-size:13px;
+    padding:10px 18px;border-radius:30px;
+    opacity:0;pointer-events:none;transition:opacity .25s, transform .25s;
+  }
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(-6px);}
+
+  @media (prefers-reduced-motion: reduce){
+    *{transition:none!important;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Scan → Catat → Ekspor</p>
+    <h1>Barcode Scanner</h1>
+    <p class="sub">Pindai barcode lewat kamera, tiap hasil otomatis tercatat dengan timestamp. Ekspor ke Excel/CSV kapan saja.</p>
+  </header>
+
+  <div class="panel">
+    <div id="scanner-box">
+      <div id="reader"></div>
+      <div id="placeholder">
+        <div style="font-size:28px;">▦</div>
+        <div>Kamera belum aktif.<br>Tekan "Mulai Scan" untuk membuka kamera.</div>
+      </div>
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+    </div>
+
+    <div class="controls">
+      <button class="btn-primary" id="startBtn">Mulai Scan</button>
+      <button class="btn-stop" id="stopBtn" disabled>Hentikan</button>
+      <button class="btn-ghost" id="switchBtn" disabled>Ganti Kamera</button>
+    </div>
+
+    <div class="last-scan" id="lastScan">Belum ada barcode terbaca.</div>
+
+    <div class="manual">
+      <input type="text" id="manualInput" placeholder="Atau ketik/scan dengan scanner USB lalu Enter…">
+      <button class="btn-ghost" id="manualAdd">Tambah</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Hasil Scan</h2>
+      <span class="count" id="rowCount">0 baris</span>
+    </div>
+    <table>
+      <thead>
+        <tr><th style="width:38%">Timestamp</th><th>Hasil Barcode</th><th style="width:30px"></th></tr>
+      </thead>
+      <tbody id="tbody">
+        <tr class="empty-row"><td colspan="3">Belum ada data. Mulai scan untuk mengisi tabel ini.</td></tr>
+      </tbody>
+    </table>
+
+    <div class="export-row">
+      <button class="btn-primary" id="exportXlsx">⬇ Unduh Excel (.xlsx)</button>
+      <button class="btn-ghost" id="exportCsv">⬇ Unduh CSV</button>
+      <button class="btn-ghost" id="clearAll">Hapus Semua</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Sinkron ke Google Sheets</h2>
+      <span class="count" id="syncStatus">belum tersambung</span>
+    </div>
+    <p class="sub" style="margin-bottom:10px;">Tempel URL Web App Apps Script (lihat petunjuk setup di bawah chat) supaya tiap hasil scan otomatis tercatat juga ke Google Sheets kamu — bukan cuma file unduhan.</p>
+    <div class="manual">
+      <input type="text" id="sheetUrl" placeholder="https://script.google.com/macros/s/…/exec">
+      <button class="btn-ghost" id="testConn">Tes</button>
+    </div>
+    <div class="controls" style="margin-top:12px;">
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-dim);font-family:var(--mono);cursor:pointer;">
+        <input type="checkbox" id="autoSync" style="width:16px;height:16px;accent-color:var(--scan);">
+        Auto-kirim tiap scan baru
+      </label>
+      <button class="btn-primary" id="syncAll">Kirim Semua Data Sekarang</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let html5QrCode = null;
+let cameras = [];
+let currentCameraIndex = 0;
+let rows = []; // {timestamp, code}
+let lastCode = null;
+let lastCodeTime = 0;
+const DUPLICATE_WINDOW_MS = 2500; // avoid re-adding same code scanned rapidly twice
+
+const tbody = document.getElementById('tbody');
+const rowCount = document.getElementById('rowCount');
+const lastScanEl = document.getElementById('lastScan');
+const scannerBox = document.getElementById('scanner-box');
+const placeholder = document.getElementById('placeholder');
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const switchBtn = document.getElementById('switchBtn');
+const toast = document.getElementById('toast');
+
+function fmtTimestamp(d){
+  const pad = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function showToast(msg){
+  toast.textContent = msg;
+  toast.classList.add('show');
+  setTimeout(()=>toast.classList.remove('show'), 1400);
+}
+
+function renderTable(){
+  rowCount.textContent = rows.length + ' baris';
+  if(rows.length === 0){
+    tbody.innerHTML = '<tr class="empty-row"><td colspan="3">Belum ada data. Mulai scan untuk mengisi tabel ini.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.slice().reverse().map((r, idx) => {
+    const realIdx = rows.length - 1 - idx;
+    return `<tr>
+      <td class="ts">${r.timestamp}</td>
+      <td class="code">${escapeHtml(r.code)}</td>
+      <td class="del"><button data-idx="${realIdx}" title="Hapus baris ini">✕</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+tbody.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-idx]');
+  if(!btn) return;
+  const idx = parseInt(btn.dataset.idx, 10);
+  rows.splice(idx, 1);
+  renderTable();
+});
+
+function addRow(code){
+  const now = Date.now();
+  if(code === lastCode && (now - lastCodeTime) < DUPLICATE_WINDOW_MS){
+    return; // ignore rapid duplicate
+  }
+  lastCode = code;
+  lastCodeTime = now;
+  const ts = fmtTimestamp(new Date());
+  const newRow = {timestamp: ts, code};
+  rows.push(newRow);
+  renderTable();
+  lastScanEl.innerHTML = `Terakhir terbaca: <b>${escapeHtml(code)}</b> — ${ts}`;
+  showToast('Barcode tercatat ✓');
+
+  const sheetUrlVal = document.getElementById('sheetUrl').value.trim();
+  const autoSyncOn = document.getElementById('autoSync').checked;
+  if(autoSyncOn && sheetUrlVal){
+    sendToSheet(sheetUrlVal, [newRow]);
+  }
+  if(navigator.vibrate) navigator.vibrate(80);
+  if(window.AudioContext || window.webkitAudioContext){
+    try{
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = 880;
+      gain.gain.value = 0.04;
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(); osc.stop(ctx.currentTime + 0.08);
+    }catch(e){}
+  }
+}
+
+async function startScanning(){
+  startBtn.disabled = true;
+  try{
+    cameras = await Html5Qrcode.getCameras();
+    if(!cameras || cameras.length === 0){
+      showToast('Kamera tidak ditemukan');
+      startBtn.disabled = false;
+      return;
+    }
+    // prefer back camera
+    currentCameraIndex = cameras.findIndex(c => /back|rear|environment/i.test(c.label));
+    if(currentCameraIndex === -1) currentCameraIndex = 0;
+
+    html5QrCode = new Html5Qrcode("reader");
+    await html5QrCode.start(
+      cameras[currentCameraIndex].id,
+      {
+        fps: 10,
+        qrbox: undefined,
+        formatsToSupport: [
+          Html5QrcodeSupportedFormats.QR_CODE,
+          Html5QrcodeSupportedFormats.EAN_13,
+          Html5QrcodeSupportedFormats.EAN_8,
+          Html5QrcodeSupportedFormats.CODE_128,
+          Html5QrcodeSupportedFormats.CODE_39,
+          Html5QrcodeSupportedFormats.UPC_A,
+          Html5QrcodeSupportedFormats.UPC_E,
+          Html5QrcodeSupportedFormats.ITF,
+          Html5QrcodeSupportedFormats.CODABAR,
+        ]
+      },
+      (decodedText) => addRow(decodedText),
+      (errorMessage) => { /* per-frame scan miss, ignore */ }
+    );
+    placeholder.style.display = 'none';
+    scannerBox.classList.add('live');
+    stopBtn.disabled = false;
+    switchBtn.disabled = cameras.length < 2;
+  }catch(err){
+    console.error(err);
+    showToast('Gagal mengakses kamera');
+    startBtn.disabled = false;
+  }
+}
+
+async function stopScanning(){
+  if(html5QrCode){
+    try{ await html5QrCode.stop(); await html5QrCode.clear(); }catch(e){}
+    html5QrCode = null;
+  }
+  placeholder.style.display = 'flex';
+  scannerBox.classList.remove('live');
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  switchBtn.disabled = true;
+}
+
+async function switchCamera(){
+  if(cameras.length < 2) return;
+  currentCameraIndex = (currentCameraIndex + 1) % cameras.length;
+  await stopScanning();
+  startBtn.disabled = true;
+  try{
+    html5QrCode = new Html5Qrcode("reader");
+    await html5QrCode.start(
+      cameras[currentCameraIndex].id,
+      { fps: 10 },
+      (decodedText) => addRow(decodedText),
+      () => {}
+    );
+    placeholder.style.display = 'none';
+    scannerBox.classList.add('live');
+    stopBtn.disabled = false;
+    switchBtn.disabled = false;
+  }catch(err){
+    showToast('Gagal beralih kamera');
+  }
+  startBtn.disabled = true;
+}
+
+startBtn.addEventListener('click', startScanning);
+stopBtn.addEventListener('click', stopScanning);
+switchBtn.addEventListener('click', switchCamera);
+
+document.getElementById('manualAdd').addEventListener('click', () => {
+  const input = document.getElementById('manualInput');
+  const val = input.value.trim();
+  if(val){ addRow(val); input.value = ''; input.focus(); }
+});
+document.getElementById('manualInput').addEventListener('keydown', (e) => {
+  if(e.key === 'Enter'){
+    const val = e.target.value.trim();
+    if(val){ addRow(val); e.target.value = ''; }
+  }
+});
+
+document.getElementById('clearAll').addEventListener('click', () => {
+  if(rows.length === 0) return;
+  if(confirm('Hapus semua data hasil scan?')){
+    rows = [];
+    renderTable();
+    lastScanEl.textContent = 'Belum ada barcode terbaca.';
+  }
+});
+
+document.getElementById('exportCsv').addEventListener('click', () => {
+  if(rows.length === 0){ showToast('Belum ada data untuk diekspor'); return; }
+  let csv = 'Timestamp,Hasil Barcode\n';
+  rows.forEach(r => {
+    csv += `"${r.timestamp}","${String(r.code).replace(/"/g,'""')}"\n`;
+  });
+  downloadBlob(csv, 'text/csv;charset=utf-8;', `barcode-scan-${dateStamp()}.csv`);
+});
+
+document.getElementById('exportXlsx').addEventListener('click', () => {
+  if(rows.length === 0){ showToast('Belum ada data untuk diekspor'); return; }
+  const wsData = [['Timestamp', 'Hasil Barcode'], ...rows.map(r => [r.timestamp, r.code])];
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+  ws['!cols'] = [{wch:20},{wch:30}];
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Scan');
+  XLSX.writeFile(wb, `barcode-scan-${dateStamp()}.xlsx`);
+});
+
+async function sendToSheet(url, dataRows){
+  const syncStatus = document.getElementById('syncStatus');
+  try{
+    await fetch(url, {
+      method: 'POST',
+      mode: 'no-cors', // Apps Script web app tidak mengizinkan baca response cross-origin
+      headers: {'Content-Type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify(dataRows)
+    });
+    syncStatus.textContent = 'terkirim ✓ ' + fmtTimestamp(new Date());
+    showToast('Tersimpan ke Google Sheets ✓');
+  }catch(err){
+    console.error(err);
+    syncStatus.textContent = 'gagal mengirim';
+    showToast('Gagal kirim ke Sheets');
+  }
+}
+
+document.getElementById('testConn').addEventListener('click', () => {
+  const url = document.getElementById('sheetUrl').value.trim();
+  if(!url){ showToast('Isi URL Web App dulu'); return; }
+  sendToSheet(url, [{timestamp: fmtTimestamp(new Date()), code: 'TES-KONEKSI'}]);
+});
+
+document.getElementById('syncAll').addEventListener('click', () => {
+  const url = document.getElementById('sheetUrl').value.trim();
+  if(!url){ showToast('Isi URL Web App dulu'); return; }
+  if(rows.length === 0){ showToast('Belum ada data untuk dikirim'); return; }
+  sendToSheet(url, rows);
+});
+
+function dateStamp(){
+  const d = new Date();
+  const pad = n => String(n).padStart(2,'0');
+  return `${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
+}
+
+function downloadBlob(content, mime, filename){
+  const blob = new Blob([content], {type: mime});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+</script>
+</body>
+</html>
